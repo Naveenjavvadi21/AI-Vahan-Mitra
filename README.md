@@ -1,4 +1,4 @@
-# AI Vahana Mitra (एआई वाहन मित्र)
+# AI Vahana Mitra 
 ### AI-Powered Smart Road Damage Detection & Road Assessment System
 > **“Smarter Roads. Faster Repairs. Safer Cities.”**
 
