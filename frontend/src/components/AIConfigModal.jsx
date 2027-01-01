@@ -6,7 +6,7 @@ export const AIConfigModal = ({ isOpen, onClose, onSaved }) => {
   const [status, setStatus] = useState(null);
   const [provider, setProvider] = useState('auto');
   const [geminiKey, setGeminiKey] = useState('');
-  const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState('gemini-3.5-flash-lite');
   const [openaiKey, setOpenaiKey] = useState('');
   const [openaiModel, setOpenaiModel] = useState('gpt-4o-mini');
   const [groqKey, setGroqKey] = useState('');
@@ -29,7 +29,7 @@ export const AIConfigModal = ({ isOpen, onClose, onSaved }) => {
       setProvider(cfg.selected_provider || 'auto');
       if (cfg.providers?.gemini) {
         setGeminiKey(cfg.providers.gemini.masked_key || '');
-        setGeminiModel(cfg.providers.gemini.model || 'gemini-2.5-flash');
+        setGeminiModel(cfg.providers.gemini.model || 'gemini-3.5-flash-lite');
       }
       if (cfg.providers?.openai) {
         setOpenaiKey(cfg.providers.openai.masked_key || '');
@@ -167,7 +167,7 @@ export const AIConfigModal = ({ isOpen, onClose, onSaved }) => {
               type="text"
               value={geminiModel}
               onChange={(e) => setGeminiModel(e.target.value)}
-              placeholder="gemini-2.5-flash"
+              placeholder="gemini-3.5-flash-lite"
               className="p-2 rounded-lg border border-slate-300 bg-white font-mono"
             />
           </div>

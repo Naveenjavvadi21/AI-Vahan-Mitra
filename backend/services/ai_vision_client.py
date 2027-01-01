@@ -35,7 +35,7 @@ except ImportError:
 AI_CONFIG = {
     "provider": os.environ.get("AI_PROVIDER", "auto").strip().lower() or "auto",
     "gemini_api_key": os.environ.get("GEMINI_API_KEY", "").strip(),
-    "gemini_model": os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+    "gemini_model": os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
     "openai_api_key": os.environ.get("OPENAI_API_KEY", "").strip(),
     "openai_model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini",
     "groq_api_key": os.environ.get("GROQ_API_KEY", "").strip(),
@@ -360,10 +360,47 @@ Required JSON schema:
 }}"""
 
 
-def _call_gemini_vision(image_bytes, mime_type, prompt):
+def _extract_gemini_text(data):
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise ValueError("No candidates returned by Gemini API")
+    parts = candidates[0].get("content", {}).get("parts") or []
+    non_thought = [p["text"] for p in parts if not p.get("thought") and isinstance(p.get("text"), str) and p["text"]]
+    if non_thought:
+        return "".join(non_thought)
+    all_text = [p["text"] for p in parts if isinstance(p.get("text"), str) and p["text"]]
+    if all_text:
+        return "".join(all_text)
+    raise ValueError("No text content in Gemini API response")
+
+
+def _post_gemini_generate(body, timeout=30):
     api_key = AI_CONFIG["gemini_api_key"]
-    model = AI_CONFIG["gemini_model"]
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    primary = AI_CONFIG["gemini_model"] or "gemini-3.5-flash-lite"
+    candidates = []
+    for m in [primary, "gemini-3.5-flash-lite", "gemini-flash-latest"]:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    last_err = None
+    for model in candidates:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        try:
+            resp = requests.post(url, json=body, timeout=timeout)
+            if resp.status_code in (404, 429, 503):
+                last_err = requests.HTTPError(f"{resp.status_code} for {model}: {resp.text[:160]}")
+                continue
+            resp.raise_for_status()
+            return resp.json(), model
+        except Exception as exc:
+            last_err = exc
+            continue
+    if last_err:
+        raise last_err
+    raise RuntimeError("Gemini API request failed")
+
+
+def _call_gemini_vision(image_bytes, mime_type, prompt):
     b64 = base64.b64encode(image_bytes).decode("utf-8")
     body = {
         "contents": [
@@ -379,11 +416,9 @@ def _call_gemini_vision(image_bytes, mime_type, prompt):
             "responseMimeType": "application/json",
         },
     }
-    resp = requests.post(url, json=body, timeout=30)
-    resp.raise_for_status()
-    data = resp.json()
-    text = data["candidates"][0]["content"]["parts"][0]["text"]
-    return _extract_json_from_text(text), f"Google Gemini Vision ({model})"
+    data, used_model = _post_gemini_generate(body, timeout=30)
+    text = _extract_gemini_text(data)
+    return _extract_json_from_text(text), f"Google Gemini Vision ({used_model})"
 
 
 def _call_openai_compatible_vision(base_url, api_key, model, image_bytes, mime_type, prompt, provider_label):
@@ -907,12 +942,22 @@ def chat_with_mitra_ai(user_message, live_context=None, history=None):
     if provider != "local_cv":
         try:
             if provider == "gemini":
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{AI_CONFIG['gemini_model']}:generateContent?key={AI_CONFIG['gemini_api_key']}"
-                contents = [{"role": "user", "parts": [{"text": f"{system_prompt}\n\nUser Question: {user_message}"}]}]
-                r = requests.post(url, json={"contents": contents, "generationConfig": {"temperature": 0.3}}, timeout=25)
-                r.raise_for_status()
-                reply = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-                return {"reply": reply.strip(), "provider": f"Google Gemini ({AI_CONFIG['gemini_model']})", "mode": "cloud_ai"}
+                contents = []
+                for h in (history or [])[-6:]:
+                    if h.get("role") in ("user", "assistant") and h.get("content"):
+                        gem_role = "model" if h["role"] == "assistant" else "user"
+                        contents.append({"role": gem_role, "parts": [{"text": str(h["content"])}]})
+                contents.append({"role": "user", "parts": [{"text": user_message}]})
+                data, used_model = _post_gemini_generate(
+                    {
+                        "system_instruction": {"parts": [{"text": system_prompt}]},
+                        "contents": contents,
+                        "generationConfig": {"temperature": 0.3},
+                    },
+                    timeout=25,
+                )
+                reply = _extract_gemini_text(data)
+                return {"reply": reply.strip(), "provider": f"Google Gemini ({used_model})", "mode": "cloud_ai"}
 
             endpoint_map = {
                 "openai": ("https://api.openai.com/v1", AI_CONFIG["openai_api_key"], AI_CONFIG["openai_model"], f"OpenAI ({AI_CONFIG['openai_model']})"),
