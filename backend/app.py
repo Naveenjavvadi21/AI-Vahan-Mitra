@@ -24,6 +24,17 @@ from services.ai_vision_client import (
     test_ai_provider_connection,
     chat_with_mitra_ai,
 )
+from services.auth_otp_service import (
+    get_cloudflare_auth_status,
+    update_cloudflare_email_config,
+    verify_password,
+    issue_session_token,
+    get_user_for_token,
+    request_registration_otp,
+    verify_registration_otp,
+    request_password_reset_otp,
+    verify_password_reset_otp,
+)
 from prediction.routes.prediction_routes import prediction_bp
 
 app = Flask(__name__)
@@ -63,38 +74,39 @@ def get_postgis_schema():
     })
 
 # -------------------------------------------------------------
-# Authentication Endpoints
+# Authentication & Cloudflare Email OTP Endpoints
 # -------------------------------------------------------------
 @app.route("/api/auth/login", methods=["POST"])
 def login():
     data = request.get_json() or {}
     username = data.get("username", "").strip()
     role = data.get("role", "").strip()
-    password = data.get("password", "").strip()
-    
+    password = data.get("password", "")
+
     if not username:
         return jsonify({"error": "Username or Email is required."}), 400
     if not password:
         return jsonify({"error": "Password is required."}), 400
 
-    # Match user against real database records by username or email
     matched_user = next(
         (u for u in db.users if u["username"].lower() == username.lower() or u.get("email", "").lower() == username.lower()),
         None
     )
-    
+
     if not matched_user:
         return jsonify({"error": "Invalid username or email address."}), 401
 
-    # Verify role if supplied
     if role and matched_user["role"].lower() != role.lower():
         return jsonify({"error": f"Account is registered as '{matched_user['role']}', not '{role}'."}), 401
 
-    # Verify password against database record
-    user_pwd = matched_user.get("password", "")
-    if password != user_pwd and password.lower() != user_pwd.lower():
+    if not verify_password(matched_user, password):
         return jsonify({"error": "Incorrect password. Please verify your credentials."}), 401
-            
+
+    if not matched_user.get("email_verified", True):
+        return jsonify({"error": "Email not verified. Please complete Cloudflare OTP verification."}), 403
+
+    token = issue_session_token(matched_user["id"])
+
     db.add_audit_log(
         user=matched_user["name"],
         action="User Logged In",
@@ -102,18 +114,97 @@ def login():
         status="Success",
         details=f"Session established for role: {matched_user['role']} ({matched_user['username']})"
     )
-    
-    # Return user record without exposing raw password in response
-    safe_user = {k: v for k, v in matched_user.items() if k != "password"}
-    
+
+    safe_user = {k: v for k, v in matched_user.items() if k not in ("password", "password_hash")}
+
     return jsonify({
-        "token": f"jwt-token-{matched_user['id']}-{int(time.time())}",
+        "token": token,
         "user": safe_user
     })
 
 @app.route("/api/auth/me", methods=["GET"])
 def get_current_user():
-    return jsonify({"user": db.users[1]})
+    auth_header = request.headers.get("Authorization", "")
+    user = get_user_for_token(auth_header, db.users)
+    if not user:
+        return jsonify({"error": "Not authenticated"}), 401
+    safe_user = {k: v for k, v in user.items() if k not in ("password", "password_hash")}
+    return jsonify({"user": safe_user})
+
+@app.route("/api/auth/cloudflare-config", methods=["GET"])
+def get_cloudflare_config():
+    return jsonify(get_cloudflare_auth_status())
+
+@app.route("/api/auth/email-config", methods=["POST"])
+def update_email_otp_config():
+    data = request.get_json() or {}
+    status = update_cloudflare_email_config(data, persist_env=bool(data.get("persist_env", True)))
+    db.add_audit_log(
+        user="System Admin",
+        action="Cloudflare & Email OTP Configured",
+        module="Authentication",
+        status="Success",
+        details=f"Email transport: {status['email_transport']} | Turnstile mode: {status['turnstile_mode']}"
+    )
+    return jsonify({"success": True, **status})
+
+@app.route("/api/auth/register/send-otp", methods=["POST"])
+def register_send_otp():
+    data = request.get_json() or {}
+    ok, payload, code = request_registration_otp(
+        data,
+        db.users,
+        remote_ip=request.headers.get("CF-Connecting-IP") or request.remote_addr
+    )
+    if not ok:
+        return jsonify({"error": payload}), code
+    return jsonify(payload), code
+
+@app.route("/api/auth/register/verify-otp", methods=["POST"])
+def register_verify_otp():
+    data = request.get_json() or {}
+    ok, payload, code = verify_registration_otp(
+        email=data.get("email"),
+        otp_code=data.get("otp"),
+        users_list=db.users
+    )
+    if not ok:
+        return jsonify({"error": payload}), code
+
+    db.add_audit_log(
+        user=payload["user"]["name"],
+        action="New User Verified via Cloudflare Email OTP",
+        module="Authentication",
+        status="Success",
+        details=f"Registered {payload['user']['username']} ({payload['user']['email']}) as {payload['user']['role']}"
+    )
+    return jsonify(payload), code
+
+@app.route("/api/auth/forgot-password/send-otp", methods=["POST"])
+def forgot_password_send_otp():
+    data = request.get_json() or {}
+    ok, payload, code = request_password_reset_otp(
+        email=data.get("email"),
+        existing_users=db.users,
+        turnstile_token=data.get("turnstile_token") or data.get("cf_turnstile_response"),
+        remote_ip=request.headers.get("CF-Connecting-IP") or request.remote_addr
+    )
+    if not ok:
+        return jsonify({"error": payload}), code
+    return jsonify(payload), code
+
+@app.route("/api/auth/forgot-password/reset", methods=["POST"])
+def forgot_password_reset():
+    data = request.get_json() or {}
+    ok, payload, code = verify_password_reset_otp(
+        email=data.get("email"),
+        otp_code=data.get("otp"),
+        new_password=data.get("new_password"),
+        users_list=db.users
+    )
+    if not ok:
+        return jsonify({"error": payload}), code
+    return jsonify(payload), code
 
 # -------------------------------------------------------------
 # Road Damage Reports Endpoints

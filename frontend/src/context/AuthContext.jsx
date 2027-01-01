@@ -5,39 +5,54 @@ const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('vahana_user');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { return null; }
+    const savedUser = localStorage.getItem('vahana_user');
+    const savedToken = localStorage.getItem('vahana_token');
+    if (savedUser && savedToken && savedToken !== 'demo-token') {
+      try {
+        return JSON.parse(savedUser);
+      } catch {
+        return null;
+      }
     }
-    // Default demo persona: Government Authority
-    return {
-      username: 'government',
-      name: 'Er. Priya Sharma',
-      role: 'Government Authority',
-      department: 'PWD Central Road Division',
-      email: 'priya.sharma@pwd.gov.in'
-    };
+    localStorage.removeItem('vahana_user');
+    localStorage.removeItem('vahana_token');
+    return null;
   });
 
-  const [token, setToken] = useState(() => localStorage.getItem('vahana_token') || 'demo-token');
+  const [token, setToken] = useState(() => {
+    const savedToken = localStorage.getItem('vahana_token');
+    return savedToken && savedToken !== 'demo-token' ? savedToken : null;
+  });
 
   useEffect(() => {
-    if (user) {
+    if (user && token) {
       localStorage.setItem('vahana_user', JSON.stringify(user));
+      localStorage.setItem('vahana_token', token);
     } else {
       localStorage.removeItem('vahana_user');
+      localStorage.removeItem('vahana_token');
     }
-  }, [user]);
+  }, [user, token]);
 
   const login = async (username, role, password) => {
     const res = await api.login(username, role, password);
-    if (res && res.user) {
+    if (res && res.user && res.token) {
       setUser(res.user);
       setToken(res.token);
+      localStorage.setItem('vahana_user', JSON.stringify(res.user));
       localStorage.setItem('vahana_token', res.token);
       return res.user;
     }
     return null;
+  };
+
+  const setAuthSession = (authUser, authToken) => {
+    setUser(authUser);
+    setToken(authToken);
+    if (authUser && authToken) {
+      localStorage.setItem('vahana_user', JSON.stringify(authUser));
+      localStorage.setItem('vahana_token', authToken);
+    }
   };
 
   const logout = () => {
@@ -47,39 +62,8 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('vahana_token');
   };
 
-  const switchRole = (newRole) => {
-    let sampleUser;
-    if (newRole === 'Admin') {
-      sampleUser = {
-        username: 'admin',
-        name: 'J Naveen Kumar',
-        role: 'Admin',
-        department: 'Smart City Mission Command Center',
-        email: 'admin@vahanamitra.gov.in'
-      };
-    } else if (newRole === 'Government Authority') {
-      sampleUser = {
-        username: 'government',
-        name: 'Er. Priya Sharma',
-        role: 'Government Authority',
-        department: 'PWD Central Road Division',
-        email: 'priya.sharma@pwd.gov.in'
-      };
-    } else {
-      sampleUser = {
-        username: 'citizen',
-        name: 'Rahul Verma',
-        role: 'Citizen',
-        department: 'Citizen Grievance Cell',
-        email: 'rahul.verma@example.com'
-      };
-    }
-    setUser(sampleUser);
-    localStorage.setItem('vahana_user', JSON.stringify(sampleUser));
-  };
-
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, switchRole, isAuthenticated: !!user }}>
+    <AuthContext.Provider value={{ user, token, login, setAuthSession, logout, isAuthenticated: !!user }}>
       {children}
     </AuthContext.Provider>
   );

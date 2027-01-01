@@ -5,10 +5,11 @@ Populates realistic Smart City infrastructure data, IoT edge devices, and road d
 
 from database import db
 from services.sor_calculator import calculate_repair_cost
+from services.auth_otp_service import hash_password, load_persisted_users
 
 def initialize_seed_data():
-    # 1. Users
-    db.users = [
+    # 1. Users (seeded with hashed passwords + merged with OTP-verified persisted users)
+    seeded_users = [
         {
             "id": "USR-ADM-01",
             "username": "admin",
@@ -17,7 +18,8 @@ def initialize_seed_data():
             "role": "Admin",
             "department": "Smart City Mission Command Center",
             "phone": "+91 98100 12345",
-            "password": "password123"
+            "password_hash": hash_password("password123"),
+            "email_verified": True
         },
         {
             "id": "USR-ENG-02",
@@ -27,7 +29,8 @@ def initialize_seed_data():
             "role": "Government Authority",
             "department": "PWD Central Road Division",
             "phone": "+91 98200 67890",
-            "password": "password123"
+            "password_hash": hash_password("password123"),
+            "email_verified": True
         },
         {
             "id": "USR-CIT-03",
@@ -37,9 +40,16 @@ def initialize_seed_data():
             "role": "Citizen",
             "department": "Citizen Grievance Cell",
             "phone": "+91 98300 45678",
-            "password": "password123"
+            "password_hash": hash_password("password123"),
+            "email_verified": True
         }
     ]
+    persisted = load_persisted_users()
+    by_id = {u["id"]: u for u in seeded_users}
+    for pu in persisted:
+        if pu.get("id"):
+            by_id[pu["id"]] = pu
+    db.users = list(by_id.values())
 
     # 2. Departments
     db.departments = [

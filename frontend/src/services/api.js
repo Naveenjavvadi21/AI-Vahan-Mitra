@@ -22,7 +22,7 @@ export const api = {
     }
   },
 
-  // Auth
+  // Auth & Cloudflare Email OTP
   async login(username, role, password) {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
@@ -34,6 +34,76 @@ export const api = {
       throw new Error(errorData.error || 'Authentication failed. Please check your credentials.');
     }
     return await res.json();
+  },
+
+  async getCloudflareConfig() {
+    try {
+      const res = await fetch(`${API_BASE}/auth/cloudflare-config`);
+      if (!res.ok) throw new Error('Failed to load Cloudflare config');
+      return await res.json();
+    } catch {
+      return {
+        turnstile_site_key: '1x00000000000000000000AA',
+        turnstile_mode: 'testing',
+        email_transport: 'unconfigured',
+        email_configured: false
+      };
+    }
+  },
+
+  async updateEmailOTPConfig(config) {
+    const res = await fetch(`${API_BASE}/auth/email-config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to save Cloudflare/Email configuration');
+    return data;
+  },
+
+  async sendRegistrationOTP(payload) {
+    const res = await fetch(`${API_BASE}/auth/register/send-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to send verification OTP');
+    return data;
+  },
+
+  async verifyRegistrationOTP(email, otp) {
+    const res = await fetch(`${API_BASE}/auth/register/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, otp })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'OTP verification failed');
+    return data;
+  },
+
+  async sendForgotPasswordOTP(email, turnstileToken) {
+    const res = await fetch(`${API_BASE}/auth/forgot-password/send-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, turnstile_token: turnstileToken })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to send reset OTP');
+    return data;
+  },
+
+  async resetPasswordWithOTP(email, otp, newPassword) {
+    const res = await fetch(`${API_BASE}/auth/forgot-password/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, otp, new_password: newPassword })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to reset password');
+    return data;
   },
 
   // Road Damage Reports

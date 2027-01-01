@@ -1,0 +1,10 @@
+name = "ai-vahan-mitra-email-otp"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+SENDER_EMAIL = "AI Vahana Mitra <onboarding@resend.dev>"
+
+# Uncomment below if using Cloudflare Email Routing Send Email binding on your domain:
+# [[send_email]]
+# name = "SEND_EMAIL"

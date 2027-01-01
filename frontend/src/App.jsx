@@ -32,11 +32,16 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SafetyPage } from './pages/SafetyPage';
 
 function MainApp() {
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const { showToast } = useNotifications();
 
-  // Navigation State
-  const [activeTab, setActiveTab] = useState('authority_dashboard');
+  // Navigation State (require real login before accessing dashboards)
+  const [activeTab, setActiveTab] = useState(() => {
+    if (!user) return 'login';
+    if (user.role === 'Admin') return 'admin_dashboard';
+    if (user.role === 'Citizen') return 'citizen_portal';
+    return 'authority_dashboard';
+  });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Data Stores
@@ -120,7 +125,8 @@ function MainApp() {
     refreshAllData();
   };
 
-  const isPublicPage = activeTab === 'home' || activeTab === 'login';
+  const effectiveTab = !isAuthenticated && activeTab !== 'home' ? 'login' : activeTab;
+  const isPublicPage = effectiveTab === 'home' || effectiveTab === 'login';
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900">
@@ -147,20 +153,20 @@ function MainApp() {
 
         {/* Page Content Body */}
         <main className={`flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 ${isPublicPage ? 'max-w-7xl mx-auto w-full' : ''}`}>
-          {activeTab === 'home' && (
+          {effectiveTab === 'home' && (
             <LandingPage
               onNavigate={(tab) => setActiveTab(tab)}
               onOpenDemo={() => setIsDemoOpen(true)}
             />
           )}
 
-          {activeTab === 'login' && (
+          {effectiveTab === 'login' && (
             <LoginPage
               onLoginSuccess={(targetDashboard) => setActiveTab(targetDashboard)}
             />
           )}
 
-          {activeTab === 'admin_dashboard' && (
+          {effectiveTab === 'admin_dashboard' && (
             <AdminDashboard
               damages={damages}
               vehicles={vehicles}
@@ -170,7 +176,7 @@ function MainApp() {
             />
           )}
 
-          {activeTab === 'authority_dashboard' && (
+          {effectiveTab === 'authority_dashboard' && (
             <AuthorityDashboard
               damages={damages}
               workOrders={workOrders}
@@ -180,7 +186,7 @@ function MainApp() {
             />
           )}
 
-          {activeTab === 'live_map' && (
+          {effectiveTab === 'live_map' && (
             <div className="space-y-4">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">Full Screen GIS Live Map</h2>
@@ -195,7 +201,7 @@ function MainApp() {
             </div>
           )}
 
-          {activeTab === 'reports' && (
+          {effectiveTab === 'reports' && (
             <RoadReportsPage
               damages={damages}
               onSelectDamage={(dmg) => setSelectedDamage(dmg)}
@@ -204,7 +210,7 @@ function MainApp() {
             />
           )}
 
-          {activeTab === 'work_orders' && (
+          {effectiveTab === 'work_orders' && (
             <WorkOrdersPage
               workOrders={workOrders}
               onVerifyRepair={(wo) => setSelectedWorkOrder(wo)}
@@ -212,18 +218,18 @@ function MainApp() {
             />
           )}
 
-          {activeTab === 'ai_detection' && (
+          {effectiveTab === 'ai_detection' && (
             <AIDetectionPage />
           )}
 
-          {activeTab === 'predictive_maintenance' && (
+          {effectiveTab === 'predictive_maintenance' && (
             <PredictiveMaintenancePage 
               onCreateWorkOrder={(dmg) => setDamageForWorkOrder(dmg)}
               onNavigate={(tab) => setActiveTab(tab)}
             />
           )}
 
-          {activeTab === 'vehicles' && (
+          {effectiveTab === 'vehicles' && (
             <VehiclesPage
               vehicles={vehicles}
               onRegisterVehicle={handleRegisterVehicle}
@@ -231,67 +237,67 @@ function MainApp() {
           )}
 
           {/* Citizen Sub-routes */}
-          {activeTab === 'citizen_portal' && (
+          {effectiveTab === 'citizen_portal' && (
             <CitizenPortal
               citizenReports={citizenReports}
               onSubmitReport={() => refreshAllData()}
               activeSubTab="report"
             />
           )}
-          {activeTab === 'citizen_report' && (
+          {effectiveTab === 'citizen_report' && (
             <CitizenPortal
               citizenReports={citizenReports}
               onSubmitReport={() => refreshAllData()}
               activeSubTab="report"
             />
           )}
-          {activeTab === 'citizen_track' && (
+          {effectiveTab === 'citizen_track' && (
             <CitizenPortal
               citizenReports={citizenReports}
               onSubmitReport={() => refreshAllData()}
               activeSubTab="track"
             />
           )}
-          {activeTab === 'citizen_my_reports' && (
+          {effectiveTab === 'citizen_my_reports' && (
             <CitizenPortal
               citizenReports={citizenReports}
               onSubmitReport={() => refreshAllData()}
               activeSubTab="my_reports"
             />
           )}
-          {activeTab === 'citizen_complaints' && (
+          {effectiveTab === 'citizen_complaints' && (
             <CitizenPortal
               citizenReports={citizenReports}
               onSubmitReport={() => refreshAllData()}
               activeSubTab="my_reports"
             />
           )}
-          {activeTab === 'citizen_safety' && (
+          {effectiveTab === 'citizen_safety' && (
             <SafetyPage />
           )}
 
           {/* Admin & Authority Auxiliary Management Pages */}
-          {activeTab === 'departments' && (
+          {effectiveTab === 'departments' && (
             <DepartmentsPage />
           )}
 
-          {activeTab === 'users_mgmt' && (
+          {effectiveTab === 'users_mgmt' && (
             <UsersMgmtPage />
           )}
 
-          {activeTab === 'budget' && (
+          {effectiveTab === 'budget' && (
             <BudgetPage />
           )}
 
-          {activeTab === 'settings' && (
+          {effectiveTab === 'settings' && (
             <SettingsPage />
           )}
 
-          {activeTab === 'analytics' && (
+          {effectiveTab === 'analytics' && (
             <AnalyticsPage kpis={kpis} chartData={charts} />
           )}
 
-          {activeTab === 'audit_logs' && (
+          {effectiveTab === 'audit_logs' && (
             <AuditLogsPage auditLogs={auditLogs} />
           )}
         </main>
@@ -356,7 +362,7 @@ function MainApp() {
       )}
 
       {/* Global Mitra AI Copilot Assistant */}
-      <MitraAIAssistant />
+      {isAuthenticated && <MitraAIAssistant />}
     </div>
   );
 }
