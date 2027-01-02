@@ -27,6 +27,7 @@ from services.ai_vision_client import (
 from services.auth_otp_service import (
     get_cloudflare_auth_status,
     update_cloudflare_email_config,
+    test_email_otp_delivery,
     verify_password,
     issue_session_token,
     get_user_for_token,
@@ -147,6 +148,14 @@ def update_email_otp_config():
         details=f"Email transport: {status['email_transport']} | Turnstile mode: {status['turnstile_mode']}"
     )
     return jsonify({"success": True, **status})
+
+@app.route("/api/auth/test-email-otp", methods=["POST"])
+def test_email_otp_endpoint():
+    data = request.get_json() or {}
+    ok, payload, code = test_email_otp_delivery(data.get("email"))
+    if not ok:
+        return jsonify({"error": payload}), code
+    return jsonify(payload), code
 
 @app.route("/api/auth/register/send-otp", methods=["POST"])
 def register_send_otp():

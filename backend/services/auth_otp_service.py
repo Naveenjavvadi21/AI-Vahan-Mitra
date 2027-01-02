@@ -147,10 +147,34 @@ def update_cloudflare_email_config(payload, persist_env=True):
         except (TypeError, ValueError):
             pass
 
+    if AUTH_CONFIG["smtp_user"].lower().endswith("@gmail.com") and not AUTH_CONFIG["smtp_host"]:
+        AUTH_CONFIG["smtp_host"] = "smtp.gmail.com"
+        env_updates["SMTP_HOST"] = "smtp.gmail.com"
+
     if persist_env and env_updates:
         _persist_env(env_updates)
 
     return get_cloudflare_auth_status()
+
+
+def test_email_otp_delivery(test_email):
+    """Sends a live test OTP email using the currently configured transport."""
+    clean_email = (test_email or "").strip().lower()
+    if not clean_email or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
+        return False, "Please enter a valid recipient email address for the test.", 400
+
+    test_code = f"{secrets.randbelow(1000000):06d}"
+    try:
+        channel = _deliver_otp_email(clean_email, test_code, "Test User", "test_user", purpose="register")
+        return True, {
+            "success": True,
+            "message": f"Test OTP email delivered to {clean_email} via {channel}!",
+            "delivery_channel": channel,
+        }, 200
+    except RuntimeError as cfg_err:
+        return False, str(cfg_err), 503
+    except Exception as exc:
+        return False, f"Email test failed: {str(exc)}", 502
 
 
 def hash_password(raw_password):

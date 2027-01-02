@@ -37,6 +37,10 @@ export const LoginPage = ({ onLoginSuccess }) => {
   // Cloudflare & Email Config State
   const [cfConfig, setCfConfig] = useState(null);
   const [showEmailSetupModal, setShowEmailSetupModal] = useState(false);
+  const [setupMethodTab, setSetupMethodTab] = useState('gmail'); // 'cloudflare' | 'gmail' | 'resend'
+  const [showAdvancedTurnstile, setShowAdvancedTurnstile] = useState(false);
+  const [testEmailAddr, setTestEmailAddr] = useState('');
+  const [testingEmail, setTestingEmail] = useState(false);
   const [setupSaving, setSetupSaving] = useState(false);
   const [setupStatus, setSetupStatus] = useState(null);
   const [setupForm, setSetupForm] = useState({
@@ -45,7 +49,7 @@ export const LoginPage = ({ onLoginSuccess }) => {
     cf_worker_url: '',
     cf_worker_secret: '',
     resend_api_key: '',
-    smtp_host: '',
+    smtp_host: 'smtp.gmail.com',
     smtp_port: '587',
     smtp_user: '',
     smtp_pass: '',
@@ -83,14 +87,17 @@ export const LoginPage = ({ onLoginSuccess }) => {
     setCfConfig(cfg);
     setSetupForm((prev) => ({
       ...prev,
-      turnstile_site_key: cfg.turnstile_site_key || '',
+      turnstile_site_key: cfg.turnstile_mode === 'production' ? (cfg.turnstile_site_key || '') : '',
       cf_worker_url: cfg.cf_worker_url || '',
       cf_worker_secret: cfg.cf_worker_secret_masked || '',
-      smtp_host: cfg.smtp_host || '',
+      smtp_host: cfg.smtp_host || 'smtp.gmail.com',
       smtp_port: String(cfg.smtp_port || 587),
       smtp_user: cfg.smtp_user || '',
       email_from: cfg.email_from || '',
     }));
+    if (cfg.email_transport === 'cloudflare_worker') setSetupMethodTab('cloudflare');
+    else if (cfg.email_transport === 'resend') setSetupMethodTab('resend');
+    else setSetupMethodTab('gmail');
   };
 
   useEffect(() => {
@@ -227,6 +234,21 @@ export const LoginPage = ({ onLoginSuccess }) => {
       setSetupStatus({ success: false, message: err.message });
     } finally {
       setSetupSaving(false);
+    }
+  };
+
+  const handleTestEmailSend = async () => {
+    setTestingEmail(true);
+    setSetupStatus(null);
+    try {
+      const saved = await api.updateEmailOTPConfig({ ...setupForm, persist_env: true });
+      setCfConfig(saved);
+      const res = await api.testEmailOTP(testEmailAddr || setupForm.smtp_user || regForm.email);
+      setSetupStatus({ success: true, message: res.message });
+    } catch (err) {
+      setSetupStatus({ success: false, message: err.message });
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -669,98 +691,246 @@ export const LoginPage = ({ onLoginSuccess }) => {
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-sm">Cloudflare Turnstile & Real Email OTP Setup</h3>
-                <p className="text-[11px] text-slate-300">Configure Cloudflare Email Worker, Resend, or SMTP</p>
+                <p className="text-[11px] text-slate-300">Choose a real email sender to deliver 6-digit signup OTPs</p>
               </div>
               <button onClick={() => setShowEmailSetupModal(false)} className="text-slate-300 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEmailSetup} className="p-5 overflow-y-auto space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-orange-50/70 border border-orange-200 space-y-2">
-                <div className="font-bold text-orange-900">1. Cloudflare Turnstile Keys</div>
-                <input
-                  type="text"
-                  value={setupForm.turnstile_site_key}
-                  onChange={(e) => setSetupForm({ ...setupForm, turnstile_site_key: e.target.value })}
-                  placeholder="CLOUDFLARE_TURNSTILE_SITE_KEY"
-                  className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                />
-                <input
-                  type="password"
-                  value={setupForm.turnstile_secret_key}
-                  onChange={(e) => setSetupForm({ ...setupForm, turnstile_secret_key: e.target.value })}
-                  placeholder="CLOUDFLARE_TURNSTILE_SECRET_KEY"
-                  className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                />
+            <form onSubmit={handleSaveEmailSetup} className="p-5 overflow-y-auto space-y-4 text-xs">
+              {/* Current Status Summary */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-slate-500 font-semibold">Cloudflare Turnstile: </span>
+                  <span className="font-bold text-emerald-700">
+                    {cfConfig?.turnstile_mode === 'production' ? 'Production Keys Active' : 'Active (Localhost Test Mode)'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 font-semibold">Email Delivery: </span>
+                  <span className={`font-bold ${cfConfig?.email_configured ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    {cfConfig?.email_configured ? cfConfig.email_transport.replace('_', ' ').toUpperCase() : 'Not Configured'}
+                  </span>
+                </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
-                <div className="font-bold text-blue-900">2A. Cloudflare Email Worker (Recommended)</div>
-                <input
-                  type="url"
-                  value={setupForm.cf_worker_url}
-                  onChange={(e) => setSetupForm({ ...setupForm, cf_worker_url: e.target.value })}
-                  placeholder="https://ai-vahan-mitra-email-otp.<sub >.workers.dev"
-                  className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                />
-                <input
-                  type="password"
-                  value={setupForm.cf_worker_secret}
-                  onChange={(e) => setSetupForm({ ...setupForm, cf_worker_secret: e.target.value })}
-                  placeholder="CLOUDFLARE_OTP_WORKER_SECRET (optional)"
-                  className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                />
+              {/* Delivery Method Tabs */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1.5">Select Email OTP Delivery Method</label>
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200 font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setSetupMethodTab('gmail')}
+                    className={`py-2 px-2 rounded-lg transition-colors ${
+                      setupMethodTab === 'gmail' ? 'bg-white text-gov-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Gmail SMTP (Fastest)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSetupMethodTab('cloudflare')}
+                    className={`py-2 px-2 rounded-lg transition-colors ${
+                      setupMethodTab === 'cloudflare' ? 'bg-white text-gov-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Cloudflare Worker
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSetupMethodTab('resend')}
+                    className={`py-2 px-2 rounded-lg transition-colors ${
+                      setupMethodTab === 'resend' ? 'bg-white text-gov-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Resend API
+                  </button>
+                </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <div className="font-bold text-slate-800">2B. Or Resend API / Gmail SMTP Fallback</div>
-                <input
-                  type="password"
-                  value={setupForm.resend_api_key}
-                  onChange={(e) => setSetupForm({ ...setupForm, resend_api_key: e.target.value })}
-                  placeholder="RESEND_API_KEY (re_...)"
-                  className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                />
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={setupForm.smtp_host}
-                    onChange={(e) => setSetupForm({ ...setupForm, smtp_host: e.target.value })}
-                    placeholder="smtp.gmail.com"
-                    className="col-span-2 p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                  />
-                  <input
-                    type="number"
-                    value={setupForm.smtp_port}
-                    onChange={(e) => setSetupForm({ ...setupForm, smtp_port: e.target.value })}
-                    placeholder="587"
-                    className="p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                  />
+              {/* TAB A: GMAIL / CUSTOM SMTP */}
+              {setupMethodTab === 'gmail' && (
+                <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2.5">
+                  <div className="font-bold text-blue-900">Gmail / SMTP Credentials (2-Minute Setup)</div>
+                  <p className="text-[11px] text-blue-800 leading-relaxed">
+                    Enter your Gmail address and a 16-character Google App Password (from Google Account → Security → App Passwords).
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="col-span-2">
+                      <label className="block font-bold text-slate-700 mb-1">SMTP Host</label>
+                      <input
+                        type="text"
+                        value={setupForm.smtp_host}
+                        onChange={(e) => setSetupForm({ ...setupForm, smtp_host: e.target.value })}
+                        placeholder="smtp.gmail.com"
+                        className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Port</label>
+                      <input
+                        type="number"
+                        value={setupForm.smtp_port}
+                        onChange={(e) => setSetupForm({ ...setupForm, smtp_port: e.target.value })}
+                        placeholder="587"
+                        className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Gmail / SMTP Email</label>
+                      <input
+                        type="email"
+                        value={setupForm.smtp_user}
+                        onChange={(e) => setSetupForm({ ...setupForm, smtp_user: e.target.value })}
+                        placeholder="yourname@gmail.com"
+                        className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">App Password</label>
+                      <input
+                        type="password"
+                        value={setupForm.smtp_pass}
+                        onChange={(e) => setSetupForm({ ...setupForm, smtp_pass: e.target.value })}
+                        placeholder="16-char App Password"
+                        className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Sender Display (Optional)</label>
+                    <input
+                      type="text"
+                      value={setupForm.email_from}
+                      onChange={(e) => setSetupForm({ ...setupForm, email_from: e.target.value })}
+                      placeholder="AI Vahana Mitra <yourname@gmail.com>"
+                      className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={setupForm.smtp_user}
-                    onChange={(e) => setSetupForm({ ...setupForm, smtp_user: e.target.value })}
-                    placeholder="SMTP_USER (you@gmail.com)"
-                    className="p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                  />
-                  <input
-                    type="password"
-                    value={setupForm.smtp_pass}
-                    onChange={(e) => setSetupForm({ ...setupForm, smtp_pass: e.target.value })}
-                    placeholder="SMTP_PASS (App Password)"
-                    className="p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                  />
+              )}
+
+              {/* TAB B: CLOUDFLARE WORKER */}
+              {setupMethodTab === 'cloudflare' && (
+                <div className="p-3.5 rounded-2xl bg-orange-50/60 border border-orange-200 space-y-2.5">
+                  <div className="font-bold text-orange-900">Cloudflare Email Worker Endpoint</div>
+                  <p className="text-[11px] text-orange-800 leading-relaxed">
+                    Deploy <span className="font-mono font-bold">cloudflare-worker/worker.js</span> via{' '}
+                    <span className="font-mono">npx wrangler deploy</span> and paste your Worker URL below.
+                  </p>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Cloudflare Worker URL</label>
+                    <input
+                      type="url"
+                      value={setupForm.cf_worker_url}
+                      onChange={(e) => setSetupForm({ ...setupForm, cf_worker_url: e.target.value })}
+                      placeholder="https://ai-vahan-mitra-email-otp.your-subdomain.workers.dev"
+                      className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Worker Secret (Optional)</label>
+                    <input
+                      type="password"
+                      value={setupForm.cf_worker_secret}
+                      onChange={(e) => setSetupForm({ ...setupForm, cf_worker_secret: e.target.value })}
+                      placeholder="WORKER_SECRET set via wrangler secret put"
+                      className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
                 </div>
-                <input
-                  type="text"
-                  value={setupForm.email_from}
-                  onChange={(e) => setSetupForm({ ...setupForm, email_from: e.target.value })}
-                  placeholder="From: AI Vahana Mitra <noreply@domain.com>"
-                  className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                />
+              )}
+
+              {/* TAB C: RESEND API */}
+              {setupMethodTab === 'resend' && (
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="font-bold text-slate-800">Resend API Configuration</div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Resend API Key</label>
+                    <input
+                      type="password"
+                      value={setupForm.resend_api_key}
+                      onChange={(e) => setSetupForm({ ...setupForm, resend_api_key: e.target.value })}
+                      placeholder="re_xxxxxxxxx"
+                      className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Verified Sender From Email</label>
+                    <input
+                      type="text"
+                      value={setupForm.email_from}
+                      onChange={(e) => setSetupForm({ ...setupForm, email_from: e.target.value })}
+                      placeholder="AI Vahana Mitra <onboarding@resend.dev>"
+                      className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Collapsible Production Cloudflare Turnstile Keys */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedTurnstile(!showAdvancedTurnstile)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-left font-bold text-slate-700 flex items-center justify-between"
+                >
+                  <span>Production Cloudflare Turnstile Keys (Optional)</span>
+                  <span className="text-[10px] text-slate-500">{showAdvancedTurnstile ? 'Hide' : 'Expand'}</span>
+                </button>
+                {showAdvancedTurnstile && (
+                  <div className="p-3.5 space-y-2 border-t border-slate-200">
+                    <p className="text-[11px] text-slate-500">
+                      Leave blank for built-in Cloudflare localhost test mode, or paste keys from your Cloudflare Dashboard → Turnstile.
+                    </p>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Turnstile Site Key</label>
+                      <input
+                        type="text"
+                        value={setupForm.turnstile_site_key}
+                        onChange={(e) => setSetupForm({ ...setupForm, turnstile_site_key: e.target.value })}
+                        placeholder="0x4AAAAAAA... (leave blank for localhost test mode)"
+                        className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Turnstile Secret Key</label>
+                      <input
+                        type="password"
+                        value={setupForm.turnstile_secret_key}
+                        onChange={(e) => setSetupForm({ ...setupForm, turnstile_secret_key: e.target.value })}
+                        placeholder="0x4AAAAAAA..."
+                        className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Send Test Email OTP */}
+              <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2">
+                <label className="block font-bold text-emerald-900">Verify Delivery (Send Test OTP)</label>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={testEmailAddr}
+                    onChange={(e) => setTestEmailAddr(e.target.value)}
+                    placeholder={setupForm.smtp_user || 'Enter your email to receive a test OTP'}
+                    className="flex-1 p-2 rounded-lg border border-slate-300 bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleTestEmailSend}
+                    disabled={testingEmail}
+                    className="px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold shrink-0 flex items-center gap-1"
+                  >
+                    {testingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                    <span>Test OTP</span>
+                  </button>
+                </div>
               </div>
 
               {setupStatus && (
