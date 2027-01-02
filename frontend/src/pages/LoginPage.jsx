@@ -231,6 +231,7 @@ export const LoginPage = ({ onLoginSuccess }) => {
         persist_env: true,
       });
       setCfConfig(res);
+      setErrorMessage('');
       setSetupStatus({
         success: true,
         message: `Saved! Email OTP transport: ${res.email_transport.toUpperCase()}`,
@@ -422,7 +423,11 @@ export const LoginPage = ({ onLoginSuccess }) => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setShowEmailSetupModal(true)}
+                  onClick={() => {
+                    setErrorMessage('');
+                    setSetupStatus(null);
+                    setShowEmailSetupModal(true);
+                  }}
                   className="text-gov-700 hover:text-gov-900 font-bold flex items-center gap-1 underline"
                 >
                   <Settings className="w-3 h-3" />
@@ -800,14 +805,17 @@ export const LoginPage = ({ onLoginSuccess }) => {
                       />
                     </div>
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">App Password</label>
+                      <label className="block font-bold text-slate-700 mb-1">Google App Password (16 chars)</label>
                       <input
                         type="password"
                         value={setupForm.smtp_pass}
                         onChange={(e) => setSetupForm({ ...setupForm, smtp_pass: e.target.value })}
-                        placeholder="16-char App Password"
+                        placeholder="abcd efgh ijkl mnop"
                         className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
                       />
+                      <p className="text-[10px] text-amber-700 mt-0.5 font-semibold">
+                        Must be a 16-char Google App Password (regular Gmail passwords are blocked by Google).
+                      </p>
                     </div>
                   </div>
                   <div>

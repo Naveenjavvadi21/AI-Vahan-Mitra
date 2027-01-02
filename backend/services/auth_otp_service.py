@@ -141,6 +141,8 @@ def update_cloudflare_email_config(payload, persist_env=True):
             val = str(payload[req_key]).strip()
             if "••••" in val:
                 continue
+            if req_key == "smtp_pass":
+                val = val.replace(" ", "")
             if val:
                 AUTH_CONFIG[cfg_key] = val
                 env_updates[env_key] = val
@@ -323,22 +325,33 @@ def _deliver_otp_email(to_email, otp_code, full_name, username, purpose="registe
     if transport == "smtp":
         msg = EmailMessage()
         msg["Subject"] = subject
-        msg["From"] = AUTH_CONFIG["email_from"] or AUTH_CONFIG["smtp_user"]
+        sender_addr = AUTH_CONFIG["email_from"]
+        if not sender_addr or "noreply@vahanamitra.gov.in" in sender_addr:
+            sender_addr = f"AI Vahana Mitra <{AUTH_CONFIG['smtp_user']}>"
+        msg["From"] = sender_addr
         msg["To"] = to_email
         msg.set_content(text_body)
         msg.add_alternative(html_body, subtype="html")
 
+        smtp_pass = AUTH_CONFIG["smtp_pass"].replace(" ", "")
         port = int(AUTH_CONFIG["smtp_port"] or 587)
-        if port == 465:
-            with smtplib.SMTP_SSL(AUTH_CONFIG["smtp_host"], port, timeout=15) as server:
-                server.login(AUTH_CONFIG["smtp_user"], AUTH_CONFIG["smtp_pass"])
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(AUTH_CONFIG["smtp_host"], port, timeout=15) as server:
-                server.ehlo()
-                server.starttls()
-                server.login(AUTH_CONFIG["smtp_user"], AUTH_CONFIG["smtp_pass"])
-                server.send_message(msg)
+        try:
+            if port == 465:
+                with smtplib.SMTP_SSL(AUTH_CONFIG["smtp_host"], port, timeout=15) as server:
+                    server.login(AUTH_CONFIG["smtp_user"], smtp_pass)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(AUTH_CONFIG["smtp_host"], port, timeout=15) as server:
+                    server.ehlo()
+                    server.starttls()
+                    server.login(AUTH_CONFIG["smtp_user"], smtp_pass)
+                    server.send_message(msg)
+        except smtplib.SMTPAuthenticationError:
+            raise ValueError(
+                f"Gmail/SMTP rejected login for {AUTH_CONFIG['smtp_user']}. "
+                "Google requires a 16-character App Password (not your regular Gmail password). "
+                "Create one at myaccount.google.com/apppasswords and paste it in Setup."
+            )
         return "smtp"
 
     raise RuntimeError(

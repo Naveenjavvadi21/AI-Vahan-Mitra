@@ -20,11 +20,13 @@ class TestAuthAndCloudflareOTP(unittest.TestCase):
         self.client = app.test_client()
         self._orig_worker_url = AUTH_CONFIG["cf_worker_url"]
         self._orig_worker_secret = AUTH_CONFIG["cf_worker_secret"]
+        self._orig_pref_transport = AUTH_CONFIG["preferred_email_transport"]
         self._orig_users = list(db.users)
 
     def tearDown(self):
         AUTH_CONFIG["cf_worker_url"] = self._orig_worker_url
         AUTH_CONFIG["cf_worker_secret"] = self._orig_worker_secret
+        AUTH_CONFIG["preferred_email_transport"] = self._orig_pref_transport
         db.users = self._orig_users
 
     def test_login_requires_valid_username_and_password(self):
@@ -72,6 +74,7 @@ class TestAuthAndCloudflareOTP(unittest.TestCase):
     def test_register_cloudflare_turnstile_and_email_otp_flow(self, mock_post, _mock_save):
         AUTH_CONFIG["cf_worker_url"] = "https://otp-worker.example.workers.dev"
         AUTH_CONFIG["cf_worker_secret"] = "worker-secret-xyz"
+        AUTH_CONFIG["preferred_email_transport"] = "cloudflare_worker"
 
         captured = {}
 
