@@ -323,22 +323,33 @@ def _deliver_otp_email(to_email, otp_code, full_name, username, purpose="registe
         return "cloudflare_worker"
 
     if transport == "resend":
-        resp = requests.post(
-            "https://api.resend.com/emails",
-            headers={
-                "Authorization": f"Bearer {AUTH_CONFIG['resend_api_key']}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "from": AUTH_CONFIG["email_from"],
-                "to": [to_email],
-                "subject": subject,
-                "html": html_body,
-                "text": text_body,
-            },
-            timeout=15,
-        )
-        resp.raise_for_status()
+        idempotency_key = f"avm-{purpose}-{secrets.token_hex(12)}"
+        payload = {
+            "from": AUTH_CONFIG["email_from"] if ("@" in AUTH_CONFIG["email_from"] and "vahanamitra.gov.in" not in AUTH_CONFIG["email_from"]) else "AI Vahana Mitra <onboarding@resend.dev>",
+            "to": [to_email],
+            "subject": subject,
+            "html": html_body,
+            "text": text_body,
+        }
+        headers = {
+            "Authorization": f"Bearer {AUTH_CONFIG['resend_api_key']}",
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotency_key,
+        }
+        resp = None
+        for attempt in range(3):
+            resp = requests.post("https://api.resend.com/emails", headers=headers, json=payload, timeout=15)
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+                retry_after = float(resp.headers.get("retry-after", 1 + attempt))
+                time.sleep(min(retry_after, 3.0))
+                continue
+            break
+        if not resp.ok:
+            try:
+                err_msg = resp.json().get("message") or resp.text
+            except Exception:
+                err_msg = resp.text
+            raise ValueError(f"Resend API ({resp.status_code}): {err_msg}")
         return "resend"
 
     if transport == "smtp":

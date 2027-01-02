@@ -69,14 +69,18 @@ export default {
 
     // Path 2: Resend API
     if (env.RESEND_API_KEY) {
+      const resendFrom = sender.includes("vahanamitra.gov.in")
+        ? "AI Vahana Mitra <onboarding@resend.dev>"
+        : sender;
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${env.RESEND_API_KEY}`,
           "Content-Type": "application/json",
+          "Idempotency-Key": `avm-worker-${crypto.randomUUID()}`,
         },
         body: JSON.stringify({
-          from: sender,
+          from: resendFrom,
           to: [to],
           subject: mailSubject,
           text: plainText,
