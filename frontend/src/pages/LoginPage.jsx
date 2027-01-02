@@ -254,7 +254,10 @@ export const LoginPage = ({ onLoginSuccess }) => {
         persist_env: true,
       });
       setCfConfig(saved);
-      const res = await api.testEmailOTP(testEmailAddr || setupForm.smtp_user || regForm.email);
+      const res = await api.testEmailOTP(
+        testEmailAddr || setupForm.smtp_user || regForm.email,
+        transportMap[setupMethodTab]
+      );
       setSetupStatus({ success: true, message: res.message });
     } catch (err) {
       setSetupStatus({ success: false, message: err.message });
@@ -841,13 +844,27 @@ export const LoginPage = ({ onLoginSuccess }) => {
                   </p>
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Cloudflare Worker URL</label>
-                    <input
-                      type="url"
-                      value={setupForm.cf_worker_url}
-                      onChange={(e) => setSetupForm({ ...setupForm, cf_worker_url: e.target.value })}
-                      placeholder="https://ai-vahan-mitra-email-otp.your-subdomain.workers.dev"
-                      className="w-full p-2 rounded-lg border border-slate-300 bg-white font-mono"
-                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        type="url"
+                        value={setupForm.cf_worker_url}
+                        onChange={(e) => setSetupForm({ ...setupForm, cf_worker_url: e.target.value })}
+                        placeholder="https://ai-vahan-mitra-email-otp.naveenjavvadi21.workers.dev"
+                        className="flex-1 p-2 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSetupForm({
+                            ...setupForm,
+                            cf_worker_url: 'https://ai-vahan-mitra-email-otp.naveenjavvadi21.workers.dev',
+                          })
+                        }
+                        className="px-2.5 py-2 rounded-lg bg-orange-100 hover:bg-orange-200 text-orange-900 font-bold shrink-0"
+                      >
+                        Use Deployed
+                      </button>
+                    </div>
                   </div>
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Worker Secret (Optional)</label>

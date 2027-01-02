@@ -62,11 +62,11 @@ export const api = {
     return data;
   },
 
-  async testEmailOTP(email) {
+  async testEmailOTP(email, transport) {
     const res = await fetch(`${API_BASE}/auth/test-email-otp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email })
+      body: JSON.stringify({ email, transport })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Test email delivery failed');

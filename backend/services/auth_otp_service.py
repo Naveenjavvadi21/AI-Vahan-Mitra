@@ -167,15 +167,29 @@ def update_cloudflare_email_config(payload, persist_env=True):
     return get_cloudflare_auth_status()
 
 
-def test_email_otp_delivery(test_email):
-    """Sends a live test OTP email using the currently configured transport."""
+def test_email_otp_delivery(test_email, requested_transport=None):
+    """Sends a live test OTP email using the requested or configured transport."""
     clean_email = (test_email or "").strip().lower()
     if not clean_email or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_email):
         return False, "Please enter a valid recipient email address for the test.", 400
 
+    if requested_transport == "cloudflare_worker" and not AUTH_CONFIG["cf_worker_url"]:
+        return False, "Please enter your Cloudflare Worker URL first (e.g. https://ai-vahan-mitra-email-otp.naveenjavvadi21.workers.dev).", 400
+    if requested_transport == "resend" and not AUTH_CONFIG["resend_api_key"]:
+        return False, "Please enter your Resend API Key (re_...) first.", 400
+    if requested_transport == "smtp" and not (AUTH_CONFIG["smtp_host"] and AUTH_CONFIG["smtp_user"] and AUTH_CONFIG["smtp_pass"]):
+        return False, "Please enter your Gmail address and 16-character Google App Password first.", 400
+
     test_code = f"{secrets.randbelow(1000000):06d}"
     try:
-        channel = _deliver_otp_email(clean_email, test_code, "Test User", "test_user", purpose="register")
+        channel = _deliver_otp_email(
+            clean_email,
+            test_code,
+            "Test User",
+            "test_user",
+            purpose="register",
+            forced_transport=requested_transport,
+        )
         return True, {
             "success": True,
             "message": f"Test OTP email delivered to {clean_email} via {channel}!",
@@ -274,8 +288,8 @@ def _build_otp_html(otp_code, full_name, purpose="registration"):
     """
 
 
-def _deliver_otp_email(to_email, otp_code, full_name, username, purpose="register"):
-    transport = resolve_email_transport()
+def _deliver_otp_email(to_email, otp_code, full_name, username, purpose="register", forced_transport=None):
+    transport = forced_transport if forced_transport in ("cloudflare_worker", "resend", "smtp") else resolve_email_transport()
     subject = f"{otp_code} is your AI Vahana Mitra verification OTP"
     html_body = _build_otp_html(otp_code, full_name, purpose)
     text_body = f"Hello {full_name or username},\n\nYour AI Vahana Mitra verification OTP is: {otp_code}\nThis code expires in 5 minutes."
@@ -300,7 +314,12 @@ def _deliver_otp_email(to_email, otp_code, full_name, username, purpose="registe
             },
             timeout=15,
         )
-        resp.raise_for_status()
+        if not resp.ok:
+            try:
+                err_detail = resp.json().get("error") or resp.text
+            except Exception:
+                err_detail = resp.text
+            raise ValueError(f"Cloudflare Worker ({resp.status_code}): {err_detail}")
         return "cloudflare_worker"
 
     if transport == "resend":
@@ -334,6 +353,13 @@ def _deliver_otp_email(to_email, otp_code, full_name, username, purpose="registe
         msg.add_alternative(html_body, subtype="html")
 
         smtp_pass = AUTH_CONFIG["smtp_pass"].replace(" ", "")
+        if "gmail.com" in AUTH_CONFIG["smtp_host"].lower() and not re.match(r"^[a-zA-Z]{16}$", smtp_pass):
+            raise ValueError(
+                f"Invalid Google App Password format for {AUTH_CONFIG['smtp_user']}. "
+                "Google App Passwords are 16 letters (no underscores/numbers). "
+                "Create one at https://myaccount.google.com/apppasswords (with 2-Step Verification ON) and paste it here."
+            )
+
         port = int(AUTH_CONFIG["smtp_port"] or 587)
         try:
             if port == 465:
@@ -346,11 +372,10 @@ def _deliver_otp_email(to_email, otp_code, full_name, username, purpose="registe
                     server.starttls()
                     server.login(AUTH_CONFIG["smtp_user"], smtp_pass)
                     server.send_message(msg)
-        except smtplib.SMTPAuthenticationError:
+        except (smtplib.SMTPAuthenticationError, smtplib.SMTPServerDisconnected):
             raise ValueError(
                 f"Gmail/SMTP rejected login for {AUTH_CONFIG['smtp_user']}. "
-                "Google requires a 16-character App Password (not your regular Gmail password). "
-                "Create one at myaccount.google.com/apppasswords and paste it in Setup."
+                "Ensure 2-Step Verification is ON and use a 16-letter Google App Password from https://myaccount.google.com/apppasswords."
             )
         return "smtp"
 

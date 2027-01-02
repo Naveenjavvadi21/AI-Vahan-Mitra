@@ -152,7 +152,10 @@ def update_email_otp_config():
 @app.route("/api/auth/test-email-otp", methods=["POST"])
 def test_email_otp_endpoint():
     data = request.get_json() or {}
-    ok, payload, code = test_email_otp_delivery(data.get("email"))
+    ok, payload, code = test_email_otp_delivery(
+        data.get("email"),
+        requested_transport=data.get("transport"),
+    )
     if not ok:
         return jsonify({"error": payload}), code
     return jsonify(payload), code
