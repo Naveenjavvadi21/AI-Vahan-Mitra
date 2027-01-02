@@ -46,6 +46,7 @@ AUTH_CONFIG = {
     "smtp_user": os.environ.get("SMTP_USER", "").strip(),
     "smtp_pass": os.environ.get("SMTP_PASS", "").strip(),
     "email_from": os.environ.get("EMAIL_FROM", "").strip() or "AI Vahana Mitra <noreply@vahanamitra.gov.in>",
+    "preferred_email_transport": os.environ.get("EMAIL_TRANSPORT", "auto").strip().lower() or "auto",
 }
 
 OTP_TTL_SECONDS = 300  # 5 minutes
@@ -69,12 +70,17 @@ def _mask(val):
 
 
 def resolve_email_transport():
-    if AUTH_CONFIG["cf_worker_url"]:
-        return "cloudflare_worker"
-    if AUTH_CONFIG["resend_api_key"]:
-        return "resend"
-    if AUTH_CONFIG["smtp_host"] and AUTH_CONFIG["smtp_user"] and AUTH_CONFIG["smtp_pass"]:
-        return "smtp"
+    pref = AUTH_CONFIG.get("preferred_email_transport", "auto")
+    available = {
+        "cloudflare_worker": bool(AUTH_CONFIG["cf_worker_url"]),
+        "resend": bool(AUTH_CONFIG["resend_api_key"]),
+        "smtp": bool(AUTH_CONFIG["smtp_host"] and AUTH_CONFIG["smtp_user"] and AUTH_CONFIG["smtp_pass"]),
+    }
+    if pref in available and available[pref]:
+        return pref
+    for name in ("cloudflare_worker", "resend", "smtp"):
+        if available[name]:
+            return name
     return "unconfigured"
 
 
@@ -93,6 +99,7 @@ def get_cloudflare_auth_status():
         "smtp_port": AUTH_CONFIG["smtp_port"],
         "smtp_user": AUTH_CONFIG["smtp_user"],
         "email_from": AUTH_CONFIG["email_from"],
+        "preferred_email_transport": AUTH_CONFIG["preferred_email_transport"],
     }
 
 
@@ -127,6 +134,7 @@ def update_cloudflare_email_config(payload, persist_env=True):
         "smtp_user": ("smtp_user", "SMTP_USER"),
         "smtp_pass": ("smtp_pass", "SMTP_PASS"),
         "email_from": ("email_from", "EMAIL_FROM"),
+        "preferred_email_transport": ("preferred_email_transport", "EMAIL_TRANSPORT"),
     }
     for req_key, (cfg_key, env_key) in mapping.items():
         if req_key in payload and payload[req_key] is not None:

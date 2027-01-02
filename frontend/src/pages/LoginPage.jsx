@@ -223,8 +223,13 @@ export const LoginPage = ({ onLoginSuccess }) => {
     e.preventDefault();
     setSetupSaving(true);
     setSetupStatus(null);
+    const transportMap = { gmail: 'smtp', cloudflare: 'cloudflare_worker', resend: 'resend' };
     try {
-      const res = await api.updateEmailOTPConfig({ ...setupForm, persist_env: true });
+      const res = await api.updateEmailOTPConfig({
+        ...setupForm,
+        preferred_email_transport: transportMap[setupMethodTab] || 'auto',
+        persist_env: true,
+      });
       setCfConfig(res);
       setSetupStatus({
         success: true,
@@ -240,8 +245,13 @@ export const LoginPage = ({ onLoginSuccess }) => {
   const handleTestEmailSend = async () => {
     setTestingEmail(true);
     setSetupStatus(null);
+    const transportMap = { gmail: 'smtp', cloudflare: 'cloudflare_worker', resend: 'resend' };
     try {
-      const saved = await api.updateEmailOTPConfig({ ...setupForm, persist_env: true });
+      const saved = await api.updateEmailOTPConfig({
+        ...setupForm,
+        preferred_email_transport: transportMap[setupMethodTab] || 'auto',
+        persist_env: true,
+      });
       setCfConfig(saved);
       const res = await api.testEmailOTP(testEmailAddr || setupForm.smtp_user || regForm.email);
       setSetupStatus({ success: true, message: res.message });
