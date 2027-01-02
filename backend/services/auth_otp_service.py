@@ -503,8 +503,12 @@ def verify_registration_otp(email, otp_code, users_list):
         return False, "Account already exists.", 409
 
     role_prefix = {"Admin": "ADM", "Government Authority": "ENG", "Citizen": "CIT"}.get(pending_user["role"], "USR")
+    now_ts = time.strftime("%Y-%m-%d %H:%M:%S")
     pending_user["id"] = f"USR-{role_prefix}-{len(users_list) + 1:02d}"
-    pending_user["created_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    pending_user["created_at"] = now_ts
+    pending_user["last_login_at"] = now_ts
+    pending_user["login_count"] = 1
+    pending_user["status"] = "Active"
 
     users_list.append(pending_user)
     save_persisted_users(users_list)

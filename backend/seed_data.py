@@ -19,7 +19,10 @@ def initialize_seed_data():
             "department": "Smart City Mission Command Center",
             "phone": "+91 98100 12345",
             "password_hash": hash_password("password123"),
-            "email_verified": True
+            "email_verified": True,
+            "status": "Active",
+            "login_count": 0,
+            "last_login_at": None
         },
         {
             "id": "USR-ENG-02",
@@ -30,7 +33,10 @@ def initialize_seed_data():
             "department": "PWD Central Road Division",
             "phone": "+91 98200 67890",
             "password_hash": hash_password("password123"),
-            "email_verified": True
+            "email_verified": True,
+            "status": "Active",
+            "login_count": 0,
+            "last_login_at": None
         },
         {
             "id": "USR-CIT-03",
@@ -41,7 +47,10 @@ def initialize_seed_data():
             "department": "Citizen Grievance Cell",
             "phone": "+91 98300 45678",
             "password_hash": hash_password("password123"),
-            "email_verified": True
+            "email_verified": True,
+            "status": "Active",
+            "login_count": 0,
+            "last_login_at": None
         }
     ]
     persisted = load_persisted_users()

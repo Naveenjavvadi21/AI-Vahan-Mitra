@@ -29,6 +29,7 @@ from services.auth_otp_service import (
     update_cloudflare_email_config,
     test_email_otp_delivery,
     verify_password,
+    save_persisted_users,
     issue_session_token,
     get_user_for_token,
     request_registration_otp,
@@ -106,6 +107,13 @@ def login():
     if not matched_user.get("email_verified", True):
         return jsonify({"error": "Email not verified. Please complete Cloudflare OTP verification."}), 403
 
+    if matched_user.get("status") == "Suspended":
+        return jsonify({"error": "This account has been suspended by an administrator."}), 403
+
+    matched_user["last_login_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    matched_user["login_count"] = int(matched_user.get("login_count", 0)) + 1
+    save_persisted_users(db.users)
+
     token = issue_session_token(matched_user["id"])
 
     db.add_audit_log(
@@ -122,6 +130,71 @@ def login():
         "token": token,
         "user": safe_user
     })
+
+@app.route("/api/users", methods=["GET"])
+def get_system_users():
+    """Returns all registered and seeded system users (excluding password hashes) with login metadata."""
+    safe_users = []
+    for u in db.users:
+        safe = {k: v for k, v in u.items() if k not in ("password", "password_hash")}
+        safe.setdefault("status", "Active")
+        safe.setdefault("login_count", 0)
+        safe.setdefault("last_login_at", None)
+        safe.setdefault("email_verified", True)
+        safe.setdefault("cloudflare_verified", False)
+        safe_users.append(safe)
+
+    # Show newest/most recently active accounts clearly
+    safe_users.sort(key=lambda x: (x.get("last_login_at") or "", x.get("created_at") or ""), reverse=True)
+    return jsonify({
+        "users": safe_users,
+        "total": len(safe_users),
+        "otp_verified_count": sum(1 for u in safe_users if u.get("cloudflare_verified")),
+        "active_count": sum(1 for u in safe_users if u.get("status") == "Active"),
+    })
+
+@app.route("/api/users/<user_id>", methods=["PATCH"])
+def update_system_user(user_id):
+    data = request.get_json() or {}
+    target = next((u for u in db.users if u.get("id") == user_id), None)
+    if not target:
+        return jsonify({"error": "User not found"}), 404
+
+    if "role" in data and data["role"] in ("Admin", "Government Authority", "Citizen"):
+        target["role"] = data["role"]
+    if "department" in data and isinstance(data["department"], str):
+        target["department"] = data["department"].strip() or target.get("department", "")
+    if "status" in data and data["status"] in ("Active", "Suspended"):
+        target["status"] = data["status"]
+
+    save_persisted_users(db.users)
+    db.add_audit_log(
+        user="System Admin",
+        action="User Access Updated",
+        module="User Management",
+        status="Success",
+        details=f"Updated {target['username']} ({user_id}): role={target['role']}, status={target.get('status', 'Active')}"
+    )
+    safe = {k: v for k, v in target.items() if k not in ("password", "password_hash")}
+    return jsonify({"success": True, "user": safe})
+
+@app.route("/api/users/<user_id>", methods=["DELETE"])
+def delete_system_user(user_id):
+    if user_id == "USR-ADM-01":
+        return jsonify({"error": "Primary administrator account cannot be deleted."}), 400
+    idx = next((i for i, u in enumerate(db.users) if u.get("id") == user_id), None)
+    if idx is None:
+        return jsonify({"error": "User not found"}), 404
+    removed = db.users.pop(idx)
+    save_persisted_users(db.users)
+    db.add_audit_log(
+        user="System Admin",
+        action="User Removed",
+        module="User Management",
+        status="Success",
+        details=f"Removed user {removed.get('username')} ({user_id})"
+    )
+    return jsonify({"success": True})
 
 @app.route("/api/auth/me", methods=["GET"])
 def get_current_user():

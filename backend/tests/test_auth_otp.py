@@ -29,7 +29,8 @@ class TestAuthAndCloudflareOTP(unittest.TestCase):
         AUTH_CONFIG["preferred_email_transport"] = self._orig_pref_transport
         db.users = self._orig_users
 
-    def test_login_requires_valid_username_and_password(self):
+    @patch("app.save_persisted_users")
+    def test_login_requires_valid_username_and_password(self, _mock_save):
         # Missing password -> 400
         res = self.client.post("/api/auth/login", json={"username": "admin"})
         self.assertEqual(res.status_code, 400)
@@ -127,11 +128,25 @@ class TestAuthAndCloudflareOTP(unittest.TestCase):
         self.assertTrue(payload["user"]["email_verified"])
 
         # Step 4: Newly registered user can log in with username + password
-        login_res = self.client.post(
-            "/api/auth/login",
-            json={"username": "ananya_rao", "role": "Citizen", "password": "MyPassword123"},
-        )
-        self.assertEqual(login_res.status_code, 200)
+        with patch("app.save_persisted_users"):
+            login_res = self.client.post(
+                "/api/auth/login",
+                json={"username": "ananya_rao", "role": "Citizen", "password": "MyPassword123"},
+            )
+            self.assertEqual(login_res.status_code, 200)
+            login_user = login_res.get_json()["user"]
+            self.assertEqual(login_user["login_count"], 2)
+            self.assertIsNotNone(login_user["last_login_at"])
+
+        # Step 5: GET /api/users exposes newly registered user and login metadata (without passwords)
+        users_res = self.client.get("/api/users")
+        self.assertEqual(users_res.status_code, 200)
+        users_data = users_res.get_json()
+        ananya = next((u for u in users_data["users"] if u["username"] == "ananya_rao"), None)
+        self.assertIsNotNone(ananya)
+        self.assertEqual(ananya["login_count"], 2)
+        self.assertTrue(ananya["cloudflare_verified"])
+        self.assertNotIn("password_hash", ananya)
 
 
 if __name__ == "__main__":

@@ -117,6 +117,37 @@ export const api = {
     return data;
   },
 
+  // System Users & Login Activity
+  async getUsers() {
+    try {
+      const res = await fetch(`${API_BASE}/users`);
+      if (!res.ok) throw new Error('Failed to fetch system users');
+      return await res.json();
+    } catch {
+      return { users: [], total: 0, otp_verified_count: 0, active_count: 0 };
+    }
+  },
+
+  async updateUser(userId, updates) {
+    const res = await fetch(`${API_BASE}/users/${userId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to update user');
+    return data;
+  },
+
+  async deleteUser(userId) {
+    const res = await fetch(`${API_BASE}/users/${userId}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Failed to remove user');
+    return data;
+  },
+
   // Road Damage Reports
   async getDamageReports(filters = {}) {
     try {
